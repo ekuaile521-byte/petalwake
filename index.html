@@ -12,6 +12,27 @@
 <script type="importmap">
 { "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
+<script>
+// 弱网兜底：首屏要拉 95 MB 资源，国内直连 GitHub Pages 偶尔会被中途重置
+// (ERR_HTTP2_PROTOCOL_ERROR / Failed to fetch)。给 GET 请求加两次重试，失败时退避 0.8s、1.6s。
+// 其它情况一律原样透传，不影响正常加载和 POST。
+(function () {
+  var orig = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    var opt = init || {};
+    var method = (opt.method || (input && input.method) || 'GET').toUpperCase();
+    if (method !== 'GET') return orig(input, init);
+    var tries = 0;
+    var attempt = function () {
+      return orig(input, init).catch(function (err) {
+        if (++tries > 2) throw err;
+        return new Promise(function (r) { setTimeout(r, 800 * tries); }).then(attempt);
+      });
+    };
+    return attempt();
+  };
+})();
+</script>
 </head>
 <body>
 <canvas id="view"></canvas>

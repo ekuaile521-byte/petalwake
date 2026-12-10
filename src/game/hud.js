@@ -3,6 +3,8 @@
 // for the trick. The elements live in index.html; a missing one is simply skipped.
 const $ = (id) => document.getElementById(id);
 
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
 export const far = (m) => (m < 995 ? `${Math.max(10, Math.round(m / 10) * 10)} 米` : `${(m / 1000).toFixed(1)} 公里`);
 
 export class Hud {
@@ -10,7 +12,7 @@ export class Hud {
     this.el = {
       job: $('job'), jobName: $('jobName'), jobSpot: $('jobSpot'), jobDist: $('jobDist'), jobCount: $('jobCount'), jobArrow: $('jobCompass')?.firstElementChild,
       prompt: $('prompt'), card: $('card'), cardKicker: $('cardKicker'), cardName: $('cardName'), cardSub: $('cardSub'),
-      trick: $('trick'), keys: $('keys'),
+      trick: $('trick'), keys: $('keys'), jobStory: $('jobStory'),
     };
     this._prompt = null;
     this._cardT = 0;
@@ -19,7 +21,7 @@ export class Hud {
   }
 
   /** The parcel's destination (null hides the panel). */
-  job(name, spot, count) {
+  job(name, spot, count, story = null) {
     const e = this.el;
     if (!e.job) return;
     e.job.hidden = !name;
@@ -27,6 +29,7 @@ export class Hud {
     e.jobName.textContent = name;
     if (e.jobSpot) e.jobSpot.textContent = spot ? ` · ${spot}` : '';
     if (e.jobCount) e.jobCount.textContent = count;
+    if (e.jobStory) e.jobStory.innerHTML = story ? `<b>${esc(story.item)}</b> 送给${esc(story.trade)}${esc(story.to)}<small>${esc(story.note)}</small>` : '';
     // a little flourish when it changes
     e.job.classList.remove('fresh');
     void e.job.offsetWidth;

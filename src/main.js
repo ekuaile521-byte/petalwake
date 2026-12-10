@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import { U, World, applyEnv } from './core/ctx.js';
 import { Pipeline } from './core/pipeline.js';
-import { Terrain, makeNoiseTexture } from './world/terrain.js';
+import { Terrain, makeNoiseTexture } from './world/terrain.js?v=20261112b';
 import { Sky } from './world/sky.js';
 import { Water } from './world/water.js';
 import { CloudBaker } from './world/clouds.js';
 import { Meadow } from './world/meadow.js';
 import { Input } from './player/input.js';
 import { Flight, SPEEDS } from './player/flight.js';
-import { Rider } from './player/rider.js';
+import { Rider } from './player/rider.js?v=20261112b';
 import { ChaseCamera } from './player/camera.js';
 import { Wake } from './fx/wake.js';
 import { VortexWake } from './fx/vortex.js';
@@ -18,10 +18,12 @@ import { WindFX } from './fx/windfx.js';
 import { Seeds } from './world/seeds.js';
 import { River } from './world/river.js';
 import { Props } from './world/props.js';
-import { Town } from './world/town.js';
+import { Town } from './world/town.js?v=20261112b';
 import { Places } from './world/places.js';
 import { Sound } from './audio/audio.js';
 import { Gameplay } from './game/index.js';
+import { TouchControls, isTouch } from './ui/touch.js';
+import { Postcard } from './ui/postcard.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -48,7 +50,20 @@ const game = {
   time: 0, paused: false, ready: false, state: 'title', fov: 64,
 };
 window.PW = game;
+// A context loss cannot restore released CPU-side texture copies. Explain it instead of leaving
+// a black or frozen frame; a user-initiated reload reconstructs the scene and keeps local saves.
+canvas.addEventListener('webglcontextlost', () => {
+  game.gpuLost = true;
+  const title = $('title');
+  title.classList.remove('gone'); title.classList.add('loading');
+  $('start').hidden = true; $('keys').hidden = true; $('records').hidden = true;
+  $('loadStatus').hidden = false;
+  $('loadStatus').textContent = '这台设备的图形中断了。关掉其他标签页后再试一次。';
+  $('retryLoad').hidden = false;
+});
 
+// Use the original high-quality defaults on every device; overrides remain available.
+const TOUCH = isTouch(params);
 let maxDpr = Number(params.get('dpr')) || 1.5;
 function applyFov() {
   // hold the horizontal field of view on very wide screens instead of letting it balloon
@@ -94,10 +109,11 @@ async function boot() {
   U.uTownMask1.value = blank;
 
   setLoad(0.08, '正在托起岛屿……');
-  const riderLoad = Rider.load(renderer);
-  const propsLoad = Props.load();
-  const townLoad = Town.load(renderer);
-  const terrain = (game.terrain = await Terrain.load(renderer));
+  // On touch devices, avoid decoding terrain, town and rider assets simultaneously.
+  const riderLoad = TOUCH ? null : Rider.load(renderer);
+  const propsLoad = TOUCH ? null : Props.load();
+  const townLoad = TOUCH ? null : Town.load(renderer);
+  const terrain = (game.terrain = await Terrain.load(renderer, './assets', { sequential: TOUCH }));
   terrain.mainView.mesh.renderOrder = 500;
   world.add(terrain.mainView.mesh);
   await tick();
@@ -111,6 +127,7 @@ async function boot() {
   const clouds = (game.clouds = new CloudBaker(renderer));
   clouds.begin();
   while (!clouds.done) {
+    if (game.gpuLost) return;
     setLoad(0.45 + 0.4 * clouds.step(2), '正在描画天空……');
     await tick();
   }
@@ -124,11 +141,12 @@ async function boot() {
   world.add(river.group);
   water.material.uniforms.uFallBase.value.set(river.fall.base.x, river.fall.base.z, river.fall.hw * 1.6);
 
-  const props = (game.props = await propsLoad);
+  const props = (game.props = await (propsLoad || Props.load()));
   world.add(props.group);
   if (props.overlay) pipeline.overlay.add(props.overlay);
   // the towns: buildings, their landing pads, and what the broom bumps into
-  const town = (game.town = await townLoad);
+  setLoad(0.85, '正在载入村庄……');
+  const town = (game.town = await (townLoad || Town.load(renderer, './assets', { sequential: TOUCH })));
   world.add(town.group);
   town.bakeShadows();
   // hidden places and their treasures (their models load later, as the rider comes near)
@@ -137,7 +155,7 @@ async function boot() {
   pipeline.overlay.add(places.overlay);
 
   setLoad(0.9, '正在唤醒扫帚……');
-  const rider = (game.rider = await riderLoad);
+  const rider = (game.rider = await (riderLoad || Rider.load(renderer)));
   pipeline.overlay.add(rider.group, rider.lights);
   pipeline.overlay.environment = sky.bakeEnvironment(renderer);
   const vortex = (game.vortex = new VortexWake(terrain));
@@ -150,7 +168,7 @@ async function boot() {
   pipeline.overlay.add(fx.group);
   // the shore: tide lines, what clings to the rocks, and the crabs. Decoration only, so it is loaded
   // on its own: if the module or its assets fail, the game goes on without it.
-  const shore = (game.shore = await import('./world/shore.js').then((m) => m.Shore.load(renderer, terrain)).catch((e) => (console.error(e), null)));
+  const shore = (game.shore = await import('./world/shore.js?v=20261112b').then((m) => m.Shore.load(renderer, terrain)).catch((e) => (console.error(e), game.shoreError = e, null)));
   if (shore) world.add(shore.attach({ camera, fx, water, town, overlay: pipeline.overlay }).group);
   const seeds = (game.seeds = new Seeds(terrain, terrain.meta));
   pipeline.overlay.add(seeds.group);
@@ -168,10 +186,20 @@ async function boot() {
   game.chase.mode = 2;                       // the title screen watches from further back
   game.chase.dist = 14; game.chase.height = 4.2;
   game.gameplay = new Gameplay(game);        // landing pads, deliveries, the kickflip (asleep until game.town exists)
+  new TouchControls(game);                   // a stick and buttons on a touch screen (nothing elsewhere)
+  new Postcard(game);                        // K: a postcard of the view
+  game.placeName = placeName;
+  if (TOUCH) $('keys').innerHTML = '<div><b>左手拇指</b> 转向 · 任意处拖动</div><div><b>加速</b> 按住提速</div><div><b>减速</b> 按住放慢</div><div><b>降落</b> 靠近塔楼时出现</div><div>↺ 重跑这段 · ✉ 明信片 · ⟲ 倾斜操控</div>';
+  else $('keys').insertAdjacentHTML('beforeend', '<div><kbd>R</kbd> 重跑这段 · <kbd>K</kbd> 明信片</div>');
 
+  if (game.gpuLost) return;
   resize();
   setLoad(1);
-  $('loadStatus').hidden = true;
+  $('loadStatus').hidden = !game.shoreError;
+  if (game.shoreError) {
+    $('loadStatus').textContent = '部分海岸细节没有加载出来，重试可看到完整场景。';
+    $('retryLoad').hidden = false;
+  }
   $('title').querySelector('.bar').hidden = true;
   game.ready = true;
   $('title').classList.remove('loading');
@@ -192,6 +220,7 @@ function start() {
   game.sound.start();
   $('title').classList.add('gone');
   $('hud').hidden = false;
+  if (game.touch?.on) { game.touch.begin(); return; }
   // (where the lock is refused - an embedded frame, say - the keyboard still flies the broom)
   canvas.requestPointerLock?.()?.catch?.(() => {});
 }
@@ -201,7 +230,7 @@ let last = 0;
 // Adaptive resolution: if the machine cannot hold the frame rate, render fewer pixels rather than
 // drop frames; climb back when there is headroom. Steps are coarse and rare (each one reallocates).
 const SCALES = [1, 0.85, 0.72, 0.6, 0.5];
-const auto = { i: 0, acc: 0, n: 0, hold: 3, good: 0, on: !params.has('noscale') && !params.has('debug') };
+const auto = { i: 0, acc: 0, n: 0, hold: 3, good: 0, on: !params.has('noscale') && !params.has('debug') && (!TOUCH || params.has('autoscale')) };
 function autoScale(rawDt) {
   if (!auto.on || rawDt > 0.25) return;          // ignore hitches (tab switches, loading)
   auto.acc += rawDt; auto.n++;
@@ -221,6 +250,7 @@ function autoScale(rawDt) {
 }
 game.auto = auto;
 function frame(now) {
+  if (game.gpuLost) return;
   requestAnimationFrame(frame);
   if (game.capturing) return;
   const raw = (now - last) / 1000 || 0.016;
@@ -329,6 +359,7 @@ function step(dt) {
     if (input.take('KeyM')) toast(game.sound.toggleMute() ? '已静音' : '声音已开');
   }
   advance(dt, game.override || (game.state === 'play' ? input : autopilot()));
+  game.touch?.update(dt);
   applyFov();
   const f = game.flight;
   game.sound.update(dt, { speed: f.speed, boosting: f.boosting, contact: game.fx.contact, surface: game.fx.surface, roll: f.roll, shore: Math.max(shoreNear(dt), (game.river.near || 0) * 1.6), agl: f.agl * (game.river.near > 0.2 ? 0.2 : 1) });
@@ -500,7 +531,24 @@ game.shot = async (name = 'shot', w = 1920, h = 1080, steps = 2, dt = 1 / 60) =>
   }
 };
 
+// Older releases installed a cache worker that can surface failed requests as a FetchEvent error.
+// Unregister only this app's worker. Existing localStorage saves are deliberately left untouched.
+async function retireOldCache() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration(new URL('./', location.href).href);
+      if (registration && registration.scope === new URL('./', location.href).href) await registration.unregister();
+    }
+    if ('caches' in window) {
+      for (const key of await caches.keys()) if (key.startsWith('petalwake-')) await caches.delete(key);
+    }
+  } catch (error) { console.warn('Cache cleanup:', error); }
+}
+retireOldCache();
+$('retryLoad').addEventListener('click', async () => { await retireOldCache(); location.reload(); });
 boot().catch((e) => {
   console.error(e);
-  $('loadStatus').textContent = `加载失败：${e.message}`;
+  if (game.gpuLost) return;
+  $('loadStatus').textContent = `加载中断，请检查网络后重试。（${e.message}）`;
+  $('retryLoad').hidden = false;
 });

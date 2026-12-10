@@ -13,6 +13,7 @@ import { Landing, LAND } from './landing.js';
 import { Courier } from './courier.js';
 import { Kickflip } from './tricks.js';
 import { Hud } from './hud.js';
+import { Score } from './score.js';
 
 /** localStorage, where there is one (private windows and embeds may refuse). */
 class Store {
@@ -44,6 +45,7 @@ export class Gameplay {
     this.hush = 0;                // seconds before a pad just left lights up again
     this.playing = false;
     this.intro = -1;
+    this.score = new Score(game, this.store, this.hud);
     this.courier = new Courier(game, this.store, this.hud);
     this.trick = new Kickflip(game, this.store, this.hud);
     this.landing = new Landing(game, {
@@ -123,12 +125,12 @@ export class Gameplay {
   }
 
   _prompt(play) {
-    const L = this.landing;
+    const L = this.landing, touch = this.game.touch?.on;
     let html = null;
     if (play) {
-      if (L.state === 'landed') html = '<kbd>Space</kbd> 起飞';
-      else if (L.state === 'approach' || L.state === 'settle') html = `正在降落 <em>${esc(L.pad.name)}</em><small><kbd>Shift</kbd> 放弃降落</small>`;
-      else if (L.state === 'fly' && this.zone) html = `<kbd>Space</kbd><span class="x2">×2</span> 降落<em>${esc(this.zone.name)}</em>`;
+      if (L.state === 'landed') html = touch ? '点 <kbd>起飞</kbd>' : '<kbd>Space</kbd> 起飞';
+      else if (L.state === 'approach' || L.state === 'settle') html = `正在降落 <em>${esc(L.pad.name)}</em><small>${touch ? '<kbd>加速</kbd>' : '<kbd>Shift</kbd>'} 放弃降落</small>`;
+      else if (L.state === 'fly' && this.zone) html = touch ? `点 <kbd>降落</kbd><em>${esc(this.zone.name)}</em>` : `<kbd>Space</kbd><span class="x2">×2</span> 降落<em>${esc(this.zone.name)}</em>`;
     }
     this.hud.prompt(html);
   }
@@ -159,13 +161,15 @@ export class Gameplay {
         // the first job is announced once she is under way
         if (!this.playing) { this.playing = true; this.intro = 2.4; }
         if (this.intro > 0 && (this.intro -= dt) <= 0 && this.courier.target && !L.busy) {
-          this.hud.card('包裹送往', this.courier.target.name, '跟随金光 · 在降落点按两下空格', 5);
+          const st = this.courier.story, touch = g.touch?.on;
+          this.hud.card(st ? `${st.item} · 送往` : '包裹送往', this.courier.target.name, touch ? '跟随金光 · 在降落点点“降落”' : '跟随金光 · 在降落点按两下空格', 5);
         }
       }
       this.beacons.update(dt, f.pos, this.zone, this.courier.target, L.pad);
       this.courier.update(dt);
       this._prompt(play);
     } else this.hud.prompt(null);
+    this.score.update(dt);
     this.hud.update(dt);
   }
 

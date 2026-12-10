@@ -4,6 +4,8 @@
 // Any other pad is a rest stop. The count is kept between visits.
 import { twinkle, GOLD, PETAL } from './sparks.js';
 import { far } from './hud.js';
+import { parcel } from './stories.js';
+import { fmtTime } from './score.js';
 
 export const COURIER = {
   GOOD: 350,        // m: a "good flight" to another place. Nearer pads are passed over while there are farther ones
@@ -36,8 +38,18 @@ export class Courier {
 
   _show() {
     const t = this.target;
-    this.hud.job(t ? t.name : null, t ? t.spot : '', this.count);
+    this.story = t ? parcel(t, this.count) : null;
+    this.hud.job(t ? t.name : null, t ? t.spot : '', this.count, this.story);
+    if (t) this.game.score?.newLeg(this.last, t);
     this._acc = 1;
+  }
+
+  /** Hand the parcel for `pad` over again, as if fresh from `from` (a rerun). */
+  setTarget(pad, from) {
+    if (!this.pads.includes(pad)) return;
+    this.last = from && this.pads.includes(from) ? from : null;
+    this.target = pad;
+    this._show();
   }
 
   /** The next pad to carry a parcel to, having just been at `from` (or starting out at `pos`). */
@@ -71,23 +83,30 @@ export class Courier {
       this.hud.card('歇脚', pad.name, t ? `包裹要送往 ${t.name} · ${far(Math.hypot(t.pos.x - pad.pos.x, t.pos.z - pad.pos.z))}` : '', 3.4);
       return false;
     }
+    const story = this.story;
+    const res = g.score?.delivered(pad) || null;
     this.count++;
     this.store.set('deliveries.v1', this.count);
     f.gust = 1;
     g.sound?.deliver?.(this.count);
-    // gold and petals over the pad
-    const lit = 0.3 + 0.7 * g.rider.sunVis;
-    twinkle(g.fx, pad.pos.x, pad.pos.y + 1.6, pad.pos.z, 46, GOLD, 4.2, 0, 1.2, 0, 1.3);
-    twinkle(g.fx, pad.pos.x, pad.pos.y + 1.2, pad.pos.z, 18, PETAL, 3, 0, 0.8, 0, 1.1);
-    g.fx.burst(pad.pos.x, pad.pos.y + 1.4, pad.pos.z, 46, 0.86, lit, 4.5);
+    // gold and petals over the pad (a shower of it for a gold medal)
+    const lit = 0.3 + 0.7 * g.rider.sunVis, more = res?.medal === 'gold' ? 2 : 1;
+    twinkle(g.fx, pad.pos.x, pad.pos.y + 1.6, pad.pos.z, 46 * more, GOLD, 4.2, 0, 1.2, 0, 1.3);
+    twinkle(g.fx, pad.pos.x, pad.pos.y + 1.2, pad.pos.z, 18 * more, PETAL, 3, 0, 0.8, 0, 1.1);
+    g.fx.burst(pad.pos.x, pad.pos.y + 1.4, pad.pos.z, 46 * more, 0.86, lit, 4.5);
     g.fx.burst(pad.pos.x, pad.pos.y + 1.4, pad.pos.z, 24, 0.2, lit, 3.5);
     const prev = this.last;
     this.last = pad;
     this.target = this._pick(pad, pad.pos, prev);
-    const t = this.target;
-    this.hud.card('已送达', pad.name, t && t !== pad
-      ? `第 ${this.count} 号包裹 · 下一件送往 ${t.name}，${far(Math.hypot(t.pos.x - pad.pos.x, t.pos.z - pad.pos.z))} 外`
-      : `第 ${this.count} 号包裹`, 4.6);
+    // the card: how it went, and what they said
+    let kicker = '已送达', line = story ? `${story.thanks} —— ${story.to}` : `第 ${this.count} 号包裹`;
+    if (res && res.timed) {
+      kicker = `${g.score.medalName(res.medal)} · ${fmtTime(res.t)}`;
+      if (!res.medal && story) line = `${story.slow} —— ${story.to}`;
+      if (res.best) line += ` · 新纪录，快了 ${(res.prevBest - res.t).toFixed(1)} 秒`;
+      else if (!res.first && res.prevBest !== undefined) line += ` · 最佳 ${fmtTime(res.prevBest)}`;
+    }
+    this.hud.card(kicker, pad.name, line, 4.8);
     this._show();
     return true;
   }

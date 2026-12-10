@@ -2,13 +2,22 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1420">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="花瓣尾流">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <title>花瓣尾流</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..500&family=Karla:wght@400;500;600&family=Noto+Serif+SC:wght@400;500&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./src/ui/style.css">
 <link rel="stylesheet" href="./src/ui/journal.css">
+<link rel="stylesheet" href="./src/ui/extras.css">
 <script type="importmap">
 { "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }
 </script>
@@ -42,6 +51,7 @@
     <div class="seeds"><span class="seeds-icon"></span><span id="seedCount">0</span><span class="seeds-of">/ <span id="seedTotal">0</span></span>
       <span class="compass" id="compass" title="最近的风种"><svg viewBox="-12 -12 24 24" width="22" height="22"><path d="M0 -9 L5 6 L0 3 L-5 6 Z" fill="currentColor"/></svg><span id="seedDist"></span></span>
     </div>
+    <div class="run"><span id="runPts">0</span><small>得分</small></div>
     <div class="place" id="place"></div>
   </div>
   <div class="hud-bl">
@@ -54,7 +64,10 @@
     <div class="job-kicker"><span class="job-icon"></span>包裹送往</div>
     <div class="job-name"><span id="jobName"></span><span class="job-spot" id="jobSpot"></span></div>
     <div class="job-meta"><span class="compass" id="jobCompass" title="包裹要去的方向"><svg viewBox="-12 -12 24 24" width="22" height="22"><path d="M0 -9 L5 6 L0 3 L-5 6 Z" fill="currentColor"/></svg><span id="jobDist"></span></span><span class="job-count"><span id="jobCount">0</span> 已送达</span></div>
+    <div class="job-story" id="jobStory"></div>
+    <div class="job-clock"><span class="job-time" id="jobTime">–:–</span><span class="job-par" id="jobPar"></span></div>
   </div>
+  <div class="flow" id="flow"><div class="flow-top"><span class="flow-label" id="flowLabel"></span><span class="flow-mult" id="flowMult">×1</span></div><div class="flow-pts" id="flowPts">0</div><div class="flow-heat"><div id="flowHeat"></div></div></div>
   <div class="prompt" id="prompt"></div>
   <div class="card" id="card"><div class="card-kicker" id="cardKicker"></div><div class="card-name" id="cardName"></div><div class="card-sub" id="cardSub"></div></div>
   <div class="toast" id="toast"></div>
@@ -66,7 +79,9 @@
     <h1>花瓣尾流</h1>
     <div class="bar"><div class="bar-fill" id="loadFill"></div></div>
     <p class="status" id="loadStatus">正在聚拢风……</p>
+    <button id="retryLoad" hidden>重试</button>
     <button id="start" hidden>起飞</button>
+    <div class="records" id="records" hidden></div>
     <div class="keys" id="keys" hidden>
       <div><kbd>W</kbd><kbd>S</kbd> 俯冲 · 爬升</div>
       <div><kbd>A</kbd><kbd>D</kbd> 侧倾</div>
@@ -78,6 +93,6 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/main.js?v=20261112b"></script>
 </body>
 </html>

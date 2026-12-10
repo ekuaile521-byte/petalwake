@@ -1,5 +1,6 @@
 // Terrain: baked heightfield + CDLOD quadtree mesh + the material that paints meadow, cliff, beach.
 import * as THREE from 'three';
+import { loadBinary, loadBlob, loadJson } from '../core/resource.js?v=20261112b';
 import { U, World, shared } from '../core/ctx.js';
 import { NOISE, NOISE_TEX, ATMOSPHERE, CLOUD_SHADOW, TERRAIN_LOOKUP, MEADOW, SHADOW, STRIP, TOWN_SHADOW, TOWN_MASK } from '../shaders/common.js';
 import { SKY_UNIFORMS } from './sky.js';
@@ -16,12 +17,10 @@ const MAX_NODES = 2600;
 // createImageBitmap decodes off the main thread and, unlike img.decode(), does not wait on the
 // page's rendering loop (which stalls in a hidden or throttled tab)
 export async function loadImage(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  return createImageBitmap(await loadBlob(url), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 }
 
-export function dataTex(img, { srgb = false, mips = true, aniso = 8, wrap = THREE.ClampToEdgeWrapping } = {}) {
+export function dataTex(img, { srgb = false, mips = true, aniso = 8, wrap = THREE.ClampToEdgeWrapping, releaseCPU = false } = {}) {
   const t = new THREE.Texture(img);
   t.flipY = false;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -30,6 +29,9 @@ export function dataTex(img, { srgb = false, mips = true, aniso = 8, wrap = THRE
   t.magFilter = THREE.LinearFilter;
   t.wrapS = t.wrapT = wrap;
   t.anisotropy = aniso;
+  // Once uploaded, a static ImageBitmap is no longer needed by the GPU. A lost context is
+  // handled by asking for a reload, which reconstructs these original full-resolution assets.
+  if (releaseCPU && img.close) t.onUpdate = () => { img.close(); t.onUpdate = null; };
   t.needsUpdate = true;
   return t;
 }
@@ -39,21 +41,28 @@ function pixels(img, size) {
   c.width = c.height = size || img.width;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0, c.width, c.height);
-  return g.getImageData(0, 0, c.width, c.height).data;
+  const data = g.getImageData(0, 0, c.width, c.height).data;
+  // Release the temporary canvas backing store immediately (important on mobile Safari).
+  c.width = c.height = 1;
+  return data;
 }
 
 /** Stack material images into a texture array. */
-export async function materialArrays(base) {
-  const meta = await (await fetch(`${base}/materials.json`)).json();
+export async function materialArrays(base, { releaseCPU = false } = {}) {
+  const meta = await loadJson(`${base}/materials.json`);
   const S = meta.size;
   const L = meta.order.length;
   const col = new Uint8Array(S * S * 4 * L);
   const nrm = new Uint8Array(S * S * 4 * L);
-  await Promise.all(meta.order.map(async (name, i) => {
-    const [c, n] = await Promise.all([loadImage(`${base}/${name}_c.webp`), loadImage(`${base}/${name}_n.webp`)]);
-    col.set(pixels(c, S), i * S * S * 4);
-    nrm.set(pixels(n, S), i * S * S * 4);
-  }));
+  // Decode one texture pair at a time; this keeps exactly the same pixels and mipmaps while
+  // avoiding dozens of decoded ImageBitmaps and canvas backing stores alive at once on iOS.
+  for (let i = 0; i < meta.order.length; i++) {
+    const name = meta.order[i];
+    const c = await loadImage(`${base}/${name}_c.webp`);
+    try { col.set(pixels(c, S), i * S * S * 4); } finally { c.close?.(); }
+    const n = await loadImage(`${base}/${name}_n.webp`);
+    try { nrm.set(pixels(n, S), i * S * S * 4); } finally { n.close?.(); }
+  }
   const mk = (data, srgb) => {
     const t = new THREE.DataArrayTexture(data, S, S, L);
     t.format = THREE.RGBAFormat;
@@ -64,6 +73,9 @@ export async function materialArrays(base) {
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
     t.anisotropy = 8;
+    // The arrays contain a second copy of GPU-resident, static textures (90 MiB total).
+    // Drop only the CPU copy after upload; reload the page if the GL context is lost.
+    if (releaseCPU) t.onUpdate = () => { t.image.data = null; t.onUpdate = null; };
     t.needsUpdate = true;
     return t;
   };
@@ -112,19 +124,23 @@ export function makeNoiseTexture() {
 }
 
 export class Terrain {
-  static async load(renderer, base = './assets') {
-    const meta = await (await fetch(`${base}/terrain/meta.json`)).json();
-    const [buf, splatImg, lightImg, tintImg, mats] = await Promise.all([
-      fetch(`${base}/terrain/height.u16`).then((r) => r.arrayBuffer()),
-      loadImage(`${base}/terrain/splat.png`),
-      loadImage(`${base}/terrain/light.png`),
-      loadImage(`${base}/terrain/tint.png`),
-      materialArrays(`${base}/textures`),
-    ]);
-    return new Terrain(renderer, meta, new Uint16Array(buf), splatImg, lightImg, tintImg, mats);
+  static async load(renderer, base = './assets', { sequential = false } = {}) {
+    const meta = await loadJson(`${base}/terrain/meta.json`);
+    const jobs = [
+      () => loadBinary(`${base}/terrain/height.u16`),
+      () => loadImage(`${base}/terrain/splat.png`),
+      () => loadImage(`${base}/terrain/light.png`),
+      () => loadImage(`${base}/terrain/tint.png`),
+      () => materialArrays(`${base}/textures`, { releaseCPU: sequential }),
+    ];
+    const results = sequential ? [] : await Promise.all(jobs.map((job) => job()));
+    if (sequential) for (const job of jobs) results.push(await job());
+    const [buf, splatImg, lightImg, tintImg, mats] = results;
+    if (buf.byteLength !== meta.n * meta.n * 2) throw new Error('Terrain height data is incomplete');
+    return new Terrain(renderer, meta, new Uint16Array(buf), splatImg, lightImg, tintImg, mats, sequential);
   }
 
-  constructor(renderer, meta, q, splatImg, lightImg, tintImg, mats) {
+  constructor(renderer, meta, q, splatImg, lightImg, tintImg, mats, releaseCPU = false) {
     this.meta = meta;
     const N = (this.N = meta.n);
     World.size = meta.world;
@@ -145,12 +161,12 @@ export class Terrain {
     ht.needsUpdate = true;
     this.heightTex = ht;
 
-    this.splatTex = dataTex(splatImg);
-    this.lightTex = dataTex(lightImg);
+    this.splatTex = dataTex(splatImg, { releaseCPU });
+    this.lightTex = dataTex(lightImg, { releaseCPU });
     this.splatN = splatImg.width;
     this.splat = pixels(splatImg);
 
-    this.tintTex = dataTex(tintImg, { srgb: true });
+    this.tintTex = dataTex(tintImg, { srgb: true, releaseCPU });
     U.uHeightTex.value = ht;
     U.uSplatTex.value = this.splatTex;
     U.uLightTex.value = this.lightTex;

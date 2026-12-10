@@ -67,6 +67,14 @@ export class Input {
     y += -this.stickY * 1.6;
     let boost = k.has('ShiftLeft') || k.has('ShiftRight') || !!this.mouseBoost;
     let brake = k.has('Space') || !!this.mouseBrake;
+    // the touch screen's stick and buttons, and the phone's tilt (ui/touch.js)
+    const t = this.touch;
+    if (t) {
+      x += t.x + (t.tx || 0);
+      y += -t.y - (t.ty || 0);
+      if (t.boost) boost = true;
+      if (t.brake) brake = true;
+    }
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const p of pads) {
       if (!p || !p.connected) continue;

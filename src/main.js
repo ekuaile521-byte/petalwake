@@ -124,11 +124,13 @@ async function boot() {
 
   const sky = (game.sky = new Sky());
   world.add(sky.mesh);
-  const clouds = (game.clouds = new CloudBaker(renderer));
+  const clouds = (game.clouds = TOUCH ? new CloudBaker(renderer, 2048, 512) : new CloudBaker(renderer));
+  // phones: smaller sky, thinner strips and fewer passes so no single GPU draw trips the driver watchdog
+  if (TOUCH) { clouds.strips = 64; clouds.passes = 2; clouds.total = clouds.passes * clouds.strips; }
   clouds.begin();
   while (!clouds.done) {
     if (game.gpuLost) return;
-    setLoad(0.45 + 0.4 * clouds.step(2), '正在描画天空……');
+    setLoad(0.45 + 0.4 * clouds.step(TOUCH ? 1 : 2), '正在描画天空……');
     await tick();
   }
   sky.cloudTex.value = clouds.texture;

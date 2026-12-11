@@ -64,7 +64,7 @@ canvas.addEventListener('webglcontextlost', () => {
 
 // Use the original high-quality defaults on every device; overrides remain available.
 const TOUCH = isTouch(params);
-let maxDpr = Number(params.get('dpr')) || 1.5;
+let maxDpr = Number(params.get('dpr')) || (TOUCH ? 1 : 1.5);   // phones: 1x to stay inside mobile memory
 function applyFov() {
   // hold the horizontal field of view on very wide screens instead of letting it balloon
   const baseV = game.fov, hLimit = 122;
@@ -119,7 +119,7 @@ async function boot() {
   await tick();
 
   setLoad(0.4, '正在播撒草甸……');
-  const meadow = (game.meadow = new Meadow(terrain, params.get('q') || 'high'));
+  const meadow = (game.meadow = new Meadow(terrain, params.get('q') || (TOUCH ? 'low' : 'high')));
   world.add(meadow.group);
 
   const sky = (game.sky = new Sky());
